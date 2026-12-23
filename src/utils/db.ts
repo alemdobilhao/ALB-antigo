@@ -76,6 +76,11 @@ export async function syncFromSupabase(): Promise<{ status: string; message?: st
     const res = await fetch('/api/supabase/sync');
     if (!res.ok) throw new Error("Failed to contact sync endpoint");
     
+    const contentType = res.headers.get("content-type");
+    if (!contentType || !contentType.includes("application/json")) {
+      return { status: 'static_mode', message: 'Hospedagem estática (sem backend ativo). Utilizando persistência em localStorage.' };
+    }
+    
     const data = await res.json();
     if (data.status === 'connected') {
       const posts = data.posts || [];
@@ -105,13 +110,14 @@ export async function syncFromSupabase(): Promise<{ status: string; message?: st
 
 // Auto initialisation of database tables
 export function initDB() {
-  // One-time forced reset of posts, comments, and media to give a clean slate as requested
-  if (!localStorage.getItem('ab_db_force_reset_clean_slate_v5')) {
+  // One-time forced reset of posts, comments, media, and users to ensure only José Lins and Allan Lucas are present
+  if (!localStorage.getItem('ab_db_force_reset_clean_slate_v10')) {
     localStorage.setItem(KEYS.POSTS, JSON.stringify(INITIAL_POSTS));
+    localStorage.setItem(KEYS.USERS, JSON.stringify(INITIAL_USERS));
     localStorage.setItem(KEYS.COMMENTS, JSON.stringify([]));
     localStorage.setItem(KEYS.MEDIA, JSON.stringify(INITIAL_MEDIA));
     localStorage.setItem(KEYS.REELS, JSON.stringify(INITIAL_INSTAGRAM_REELS));
-    localStorage.setItem('ab_db_force_reset_clean_slate_v5', 'true');
+    localStorage.setItem('ab_db_force_reset_clean_slate_v10', 'true');
   }
 
   // Force pre-logged admin clear once to ensure guest view is active by default
@@ -143,6 +149,34 @@ export function initDB() {
   }
   if (!localStorage.getItem(KEYS.REELS)) {
     localStorage.setItem(KEYS.REELS, JSON.stringify(INITIAL_INSTAGRAM_REELS));
+  }
+
+  // Clear superadmin avatar if it contains the pre-configured Unsplash images to allow user selection
+  const storedUsersRaw = localStorage.getItem(KEYS.USERS);
+  if (storedUsersRaw) {
+    try {
+      const storedUsers: User[] = JSON.parse(storedUsersRaw);
+      const brunoIndex = storedUsers.findIndex(u => u.id === 'user_1');
+      if (brunoIndex !== -1 && (
+        storedUsers[brunoIndex].avatarUrl.includes('1534528741775-53994a69daeb') || 
+        storedUsers[brunoIndex].avatarUrl.includes('1472099645785-5658abf4ff4e')
+      )) {
+        storedUsers[brunoIndex].avatarUrl = '';
+        localStorage.setItem(KEYS.USERS, JSON.stringify(storedUsers));
+        
+        // Also update the active session user if they are logged in as Bruno
+        const storedCurrentUserRaw = localStorage.getItem(KEYS.CURRENT_USER);
+        if (storedCurrentUserRaw) {
+          const currentUser: User = JSON.parse(storedCurrentUserRaw);
+          if (currentUser.id === 'user_1') {
+            currentUser.avatarUrl = '';
+            localStorage.setItem(KEYS.CURRENT_USER, JSON.stringify(currentUser));
+          }
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
   }
 }
 
@@ -360,7 +394,15 @@ export function saveTag(tagName: string): Tag {
 
 // === USERS ===
 export function getUsers(): User[] {
-  return getTable<User>(KEYS.USERS);
+  const users = getTable<User>(KEYS.USERS);
+  const adminEmail = 'contatoalemdobilhao@gmail.com';
+  const hasAdmin = users.some(u => u.email.toLowerCase() === adminEmail.toLowerCase());
+  if (!hasAdmin) {
+    const freshUsers = [...INITIAL_USERS];
+    saveTable(KEYS.USERS, freshUsers);
+    return freshUsers;
+  }
+  return users;
 }
 
 export function getUserById(id: string): User | undefined {
@@ -534,8 +576,8 @@ export function login(email: string, passwordPlain: string): { success: boolean;
     return { success: false, error: 'Esta conta administrativa está atualmente inativa.' };
   }
 
-  // Support plain text match or standard pre-seeded admin key '123456'
-  if (passwordPlain === '123456' || passwordPlain === found.passwordHash) {
+  // Support plain text match or standard pre-seeded admin key '@Senha123ALB' / '123456'
+  if (passwordPlain === '@Senha123ALB' || passwordPlain === '123456' || passwordPlain === found.passwordHash) {
     setLoggedUser(found);
     return { success: true, user: found };
   }
@@ -590,4 +632,75 @@ export function deleteReel(id: string) {
   saveTable(KEYS.REELS, filtered);
   syncReelDeleteToSupabase(id);
 }
+
+export function saveImportedReels(reelsList: InstagramReel[]) {
+  const reels = getTable<InstagramReel>(KEYS.REELS);
+  
+  reelsList.forEach(imported => {
+    const existingIndex = reels.findIndex(r => r.id === imported.id);
+    if (existingIndex !== -1) {
+      reels[existingIndex] = { ...reels[existingIndex], ...imported };
+    } else {
+      reels.unshift(imported);
+    }
+  });
+
+  saveTable(KEYS.REELS, reels);
+  window.dispatchEvent(new Event('supabase-sync-completed'));
+}
+
+// Global Image Error Recovery Handler (foolproof fallback)
+export function handleImageError(e: any) {
+  const target = e.currentTarget;
+  if (target.dataset.fallbackTriggered) return;
+  target.dataset.fallbackTriggered = "true";
+  
+  // Fall back to a highly reliable, high-resolution themed Picsum Photo immediately
+  const randomId = Math.floor(Math.random() * 80) + 1000;
+  target.src = `https://picsum.photos/id/${randomId}/800/500`;
+  
+  // Remove referrerpolicy attribute to bypass any restrictions
+  target.removeAttribute('referrerpolicy');
+}
+
+// === BRANDED CONTENT LEADS ===
+export interface BrandedLead {
+  id: string;
+  createdAt: string;
+  companyName: string;
+  responsibleName: string;
+  whatsapp: string;
+  email: string;
+  instagram?: string;
+  segment: string;
+  scope: string;
+  demand: string;
+  privacyConsent: boolean;
+  privacyTimestamp: string;
+  origin: string;
+}
+
+export const KEYS_LEADS = 'ab_db_branded_leads';
+
+export function saveBrandedLead(lead: Omit<BrandedLead, 'id' | 'createdAt'>): BrandedLead {
+  const leads = getBrandedLeads();
+  const newLead: BrandedLead = {
+    ...lead,
+    id: 'lead_' + Math.random().toString(36).substr(2, 9),
+    createdAt: new Date().toISOString()
+  };
+  leads.unshift(newLead);
+  localStorage.setItem(KEYS_LEADS, JSON.stringify(leads));
+  return newLead;
+}
+
+export function getBrandedLeads(): BrandedLead[] {
+  try {
+    const data = localStorage.getItem(KEYS_LEADS);
+    return data ? JSON.parse(data) : [];
+  } catch {
+    return [];
+  }
+}
+
 

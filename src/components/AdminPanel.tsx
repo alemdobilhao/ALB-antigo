@@ -37,7 +37,9 @@ import {
   Video,
   Instagram,
   ExternalLink,
-  X
+  X,
+  User as UserIcon,
+  Target
 } from 'lucide-react';
 
 // Recharts imports for the premium analytics view
@@ -79,7 +81,10 @@ import {
   getReels,
   saveReel,
   deleteReel,
-  syncFromSupabase
+  syncFromSupabase,
+  saveImportedReels,
+  getBrandedLeads,
+  BrandedLead
 } from '../utils/db';
 
 interface AdminPanelProps {
@@ -94,8 +99,8 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   
   // Login Form states
-  const [email, setEmail] = useState('contatolinkagencia@gmail.com'); // Prefilled for instant developer eval
-  const [password, setPassword] = useState('123456'); // Default pre-seeded password
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [recoverySent, setRecoverySent] = useState(false);
   const [showRecoveryForm, setShowRecoveryForm] = useState(false);
@@ -109,6 +114,7 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [analytics, setAnalytics] = useState<any[]>([]);
+  const [brandedLeads, setBrandedLeads] = useState<BrandedLead[]>([]);
 
   // Search/Filter states inside CMS
   const [postSearch, setPostSearch] = useState('');
@@ -143,10 +149,16 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
     try {
       const res = await fetch('/api/supabase/status');
       if (res.ok) {
-        const data = await res.json();
-        setSupabaseStatus(data.status);
-        setSupabaseMessage(data.message || '');
-        setSupabaseTables(data.tables || {});
+        const contentType = res.headers.get("content-type");
+        if (contentType && contentType.includes("application/json")) {
+          const data = await res.json();
+          setSupabaseStatus(data.status);
+          setSupabaseMessage(data.message || '');
+          setSupabaseTables(data.tables || {});
+        } else {
+          setSupabaseStatus('unconfigured');
+          setSupabaseMessage('Ambiente de hospedagem estática (sem backend ativo). Os recursos integrados estão em modo de simulação.');
+        }
       } else {
         setSupabaseStatus('error');
         setSupabaseMessage('Erro ao obter status do Supabase.');
@@ -164,6 +176,50 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
     checkSupabaseStatus();
     loadDatabases();
     alert(result.status === 'connected' ? 'Sincronização com o Supabase concluída!' : 'Aviso: ' + result.message);
+  };
+
+  // Instagram connection states
+  const [isImportingInsta, setIsImportingInsta] = useState(false);
+  const [instaToken, setInstaToken] = useState(localStorage.getItem('instagram_access_token') || '');
+
+  const handleImportInstagram = async (token: string) => {
+    if (!token || token.trim().length < 10) {
+      alert("Por favor, insira um token de acesso do Instagram válido.");
+      return;
+    }
+    
+    setIsImportingInsta(true);
+    try {
+      const res = await fetch('/api/instagram/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: token })
+      });
+      
+      const contentType = res.headers.get("content-type");
+      if (!contentType || !contentType.includes("application/json")) {
+        alert("Não foi possível conectar à API do Instagram. Esta funcionalidade requer o servidor backend ativo (Atualmente a hospedagem está em modo estático/Vercel sem Node.js persistente).");
+        return;
+      }
+      
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (data.reels && data.reels.length > 0) {
+          saveImportedReels(data.reels);
+          loadDatabases();
+          alert(data.message || "Sincronização com o Instagram concluída com sucesso!");
+        } else {
+          alert(data.message || "Sincronização concluída, mas nenhuma publicação correspondente foi importada.");
+        }
+      } else {
+        alert("Falha ao importar mídias do Instagram: " + (data.error || "Erro desconhecido."));
+      }
+    } catch (error: any) {
+      console.error("Instagram sync failed:", error);
+      alert("Erro de rede ao conectar com o Instagram: " + error.message);
+    } finally {
+      setIsImportingInsta(false);
+    }
   };
 
   // Pull context indicators
@@ -194,6 +250,7 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
     setMediaFiles(getMedia());
     setUsers(getUsers());
     setAnalytics(getAnalytics());
+    setBrandedLeads(getBrandedLeads());
   };
 
   const handleLogin = (e: React.FormEvent) => {
@@ -545,7 +602,7 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
           <div className="text-center mb-8 flex flex-col items-center">
             <div className="flex items-center justify-center select-none h-11 mb-2">
               <img 
-                src="/images/logo%20ALB.jpg" 
+                src="/images/logo_alb.jpg" 
                 alt="Além do Bilhão" 
                 className="h-full w-auto object-contain scale-[1.1]"
                 referrerPolicy="no-referrer"
@@ -623,12 +680,6 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
               <div className="flex flex-col gap-1.5">
                 <div className="flex justify-between items-center">
                   <label className="text-[10px] text-luxury-gray-400 font-mono uppercase tracking-wider">Senha de Segurança *</label>
-                  <span 
-                    onClick={() => setShowRecoveryForm(true)}
-                    className="text-[10px] text-luxury-gray-500 hover:text-gold-400 cursor-pointer transition"
-                  >
-                    Esqueceu?
-                  </span>
                 </div>
                 <input
                   id="inp-admin-password"
@@ -651,13 +702,9 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
               </button>
 
               <div className="text-center pt-4">
-                <p className="text-[10px] text-luxury-gray-500 leading-relaxed">
-                  Sandbox de visualização com preenchimento automático ativo.<br/>
-                  Senha de demonstração padrão: <span className="text-gold-400 font-semibold">123456</span>
-                </p>
                 <span 
                   onClick={() => onNavigate('home')}
-                  className="inline-block text-xs text-gold-400 hover:text-gold-500 font-medium mt-4 cursor-pointer underline"
+                  className="inline-block text-xs text-gold-400 hover:text-gold-500 font-medium mt-2 cursor-pointer underline"
                 >
                   ← Voltar para o Portal Público
                 </span>
@@ -729,11 +776,17 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
             title="Alterar minha foto de perfil"
           >
             <div className="relative shrink-0">
-              <img
-                src={currentUser.avatarUrl}
-                alt={currentUser.name}
-                className="w-10 h-10 rounded-full border border-gold-400 group-hover:border-gold-500 object-cover transition"
-              />
+              {currentUser.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.name}
+                  className="w-10 h-10 rounded-full border border-gold-400 group-hover:border-gold-500 object-cover transition"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full border border-gold-400 group-hover:border-gold-500 bg-luxury-gray-850 flex items-center justify-center transition shrink-0">
+                  <UserIcon className="w-5 h-5 text-gold-400" />
+                </div>
+              )}
               <div className="absolute -bottom-1 -right-1 bg-gold-400 text-luxury-gray-950 rounded-full p-0.5 border border-luxury-gray-950 shadow-md group-hover:bg-gold-500 transition">
                 <Plus size={8} className="stroke-[3px]" />
               </div>
@@ -816,6 +869,19 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
               <span>Instagram Reels</span>
               <span className="ml-auto bg-luxury-gray-900 text-white text-[9px] px-1.5 py-0.5 rounded-full font-bold">
                 {instagramReels.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => { setActiveTab('leads'); setEditingPost(null); setMobileMenuOpen(false); }}
+              className={`flex items-center gap-2 px-3 py-2.5 rounded transition font-medium ${
+                activeTab === 'leads' ? 'bg-gold-500 text-luxury-gray-950 font-bold' : 'hover:bg-luxury-gray-900 text-luxury-gray-300'
+              }`}
+            >
+              <Target size={14} className="text-gold-400" />
+              <span>Leads Branded Content</span>
+              <span className="ml-auto bg-luxury-gray-900 text-gold-400 text-[9px] px-1.5 py-0.5 rounded-full font-bold">
+                {brandedLeads.length}
               </span>
             </button>
 
@@ -919,50 +985,69 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
               </div>
             </div>
 
-            {/* RECHARTS INTERACTIVE CHARTS PANEL */}
+            {/* REAL DATA ACTIVITY & LEADS PANEL (Replacing simulated charts) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
               
-              {/* ACCESSIBILITY AREA CHART */}
-              <div className="lg:col-span-8 bg-luxury-gray-900 p-5 rounded-xl border border-luxury-gray-850 shadow">
-                <div className="flex items-center gap-2 mb-4 justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <TrendingUp size={16} className="text-gold-500" />
-                    <h3 className="font-serif font-black text-sm text-white uppercase tracking-wider">Histórico de Visualizações de Página</h3>
+              {/* REAL LEADS TABLE PREVIEW */}
+              <div className="lg:col-span-7 bg-luxury-gray-900 p-5 rounded-xl border border-luxury-gray-850 shadow space-y-4">
+                <div className="flex items-center justify-between border-b border-luxury-gray-850 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Target size={16} className="text-gold-500" />
+                    <h3 className="font-serif font-black text-sm text-white uppercase tracking-wider">Leads Reais de Branded Content</h3>
                   </div>
-                  <span className="text-[10px] font-mono text-luxury-gray-400">Dados dos últimos 10 dias</span>
+                  <span className="text-[10px] font-mono text-gold-400 bg-luxury-gray-950 px-2 py-0.5 rounded border border-luxury-gray-850">
+                    {brandedLeads.length} total
+                  </span>
                 </div>
-                <div className="h-72 w-full text-xs">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={analytics} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="colorPageviews" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#c28b2e" stopOpacity={0.4}/>
-                          <stop offset="95%" stopColor="#c28b2e" stopOpacity={0}/>
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#292524" />
-                      <XAxis dataKey="date" stroke="#78716c" />
-                      <YAxis stroke="#78716c" />
-                      <Tooltip contentStyle={{ backgroundColor: '#1c1917', borderColor: '#3e3a38', color: '#fff' }} />
-                      <Area type="monotone" dataKey="pageviews" stroke="#c28b2e" strokeWidth={2} fillOpacity={1} fill="url(#colorPageviews)" name="Visualizações" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+
+                {brandedLeads.length === 0 ? (
+                  <p className="text-xs text-luxury-gray-400 italic py-6 text-center">Nenhum lead comercial capturado ainda. Preencha o formulário na página de Branded Content para testar.</p>
+                ) : (
+                  <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                    {brandedLeads.slice(0, 5).map(lead => (
+                      <div key={lead.id} className="bg-luxury-gray-950/60 p-3 rounded-lg border border-luxury-gray-850 flex items-center justify-between gap-3 text-xs">
+                        <div>
+                          <span className="font-bold text-white block">{lead.companyName}</span>
+                          <span className="text-[11px] text-luxury-gray-400">{lead.responsibleName} • {lead.whatsapp}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="bg-gold-500/10 text-gold-400 border border-gold-500/20 px-2 py-0.5 rounded text-[10px] font-mono font-bold block w-max ml-auto">
+                            {lead.segment}
+                          </span>
+                          <span className="text-[10px] text-luxury-gray-500 font-mono block mt-1">
+                            {new Date(lead.createdAt).toLocaleDateString('pt-BR')}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {/* POSTS POPULARITY RANKING BAR CHART */}
-              <div className="lg:col-span-4 bg-luxury-gray-900 p-5 rounded-xl border border-luxury-gray-850 shadow">
-                <h3 className="font-serif font-black text-sm text-white uppercase tracking-wider mb-4">Relatório de Desempenho</h3>
-                <div className="h-72 w-full text-[10px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={posts.slice(0, 4).map(p=>({ name: p.title.substring(0, 15)+'...', 'Views': p.views }))} margin={{ top: 1, right: 1, left: -25, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#292524" />
-                      <XAxis dataKey="name" stroke="#78716c" />
-                      <YAxis stroke="#78716c" />
-                      <Tooltip contentStyle={{ backgroundColor: '#1c1917', borderColor: '#3e3a38', color: '#fff' }} />
-                      <Bar dataKey="Views" fill="#d4af37" radius={[4, 4, 0, 0]} name="Acessos" />
-                    </BarChart>
-                  </ResponsiveContainer>
+              {/* REAL ARTICLES STATUS PANEL */}
+              <div className="lg:col-span-5 bg-luxury-gray-900 p-5 rounded-xl border border-luxury-gray-850 shadow space-y-4">
+                <div className="flex items-center justify-between border-b border-luxury-gray-850 pb-3">
+                  <div className="flex items-center gap-2">
+                    <FileText size={16} className="text-gold-500" />
+                    <h3 className="font-serif font-black text-sm text-white uppercase tracking-wider">Status Editorial Real</h3>
+                  </div>
+                  <span className="text-[10px] font-mono text-luxury-gray-400">Publicações e Rascunhos</span>
+                </div>
+
+                <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                  {posts.slice(0, 5).map(post => (
+                    <div key={post.id} className="bg-luxury-gray-950/60 p-3 rounded-lg border border-luxury-gray-850 flex items-center justify-between gap-3 text-xs">
+                      <div className="truncate flex-1">
+                        <span className="font-bold text-white block truncate">{post.title}</span>
+                        <span className="text-[10px] text-luxury-gray-400 font-mono">Leitura: {post.readingTime} min</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider shrink-0 ${
+                        post.status === 'published' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                      }`}>
+                        {post.status === 'published' ? 'Publicado' : 'Rascunho'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -1758,46 +1843,89 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
             </div>
 
             {/* INTEGRATION SETTINGS */}
-            <div className="bg-luxury-gray-900 p-5 rounded-xl border border-luxury-gray-850 space-y-4">
+            <div className="bg-luxury-gray-900 p-6 rounded-xl border border-luxury-gray-850 space-y-6">
               <div className="flex items-center gap-2">
                 <Instagram className="text-gold-400 animate-pulse" size={18} />
-                <h3 className="font-sans font-bold text-sm text-white uppercase">Sincronização Direta de API</h3>
+                <h3 className="font-sans font-bold text-sm text-white uppercase tracking-wider">Sincronização Direta do Instagram</h3>
               </div>
-              <p className="text-xs text-luxury-gray-400 leading-relaxed max-w-3xl">
-                Deseja sincronizar as postagens de forma 100% automatizada? Insira abaixo seu <strong>Token de Acesso do Instagram Basic Display</strong> ou <strong>Facebook Graph API</strong>. Quando ativo, o portal tentará consultar e listar automaticamente seus últimos broadcasts em primeiro plano, ignorando os placeholders locais.
+              <p className="text-xs text-luxury-gray-400 leading-relaxed max-w-4xl">
+                Deseja que os Reels apareçam de forma 100% automática e atualizada? Com o Além do Bilhão, você pode integrar diretamente a <strong>API de Exibição Básica do Instagram (Basic Display API)</strong>. Basta gerar o seu <strong>Token de Acesso de Usuário</strong> e salvá-lo abaixo.
               </p>
-              <div className="flex flex-col sm:flex-row gap-3">
-                <div className="flex-1 flex flex-col gap-1.5">
-                  <span className="text-[10px] text-luxury-gray-500 font-mono uppercase">User Access Token (Instagram)</span>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-end">
+                <div className="md:col-span-8 flex flex-col gap-1.5">
+                  <label className="text-[10px] text-luxury-gray-400 font-mono uppercase font-black tracking-wider">User Access Token (Instagram Graph API)</label>
                   <input 
                     type="password"
-                    placeholder="IGQVJxxxxxxxxxx..."
-                    value={localStorage.getItem('instagram_access_token') || ''}
+                    placeholder="IGQVJxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+                    value={instaToken}
                     onChange={(e) => {
-                      localStorage.setItem('instagram_access_token', e.target.value);
+                      const val = e.target.value;
+                      setInstaToken(val);
+                      localStorage.setItem('instagram_access_token', val);
                     }}
-                    className="bg-luxury-gray-950 border border-luxury-gray-850 rounded text-xs text-white px-4 py-3 outline-none focus:border-pink-500"
+                    className="bg-luxury-gray-950 border border-luxury-gray-850 rounded text-xs text-white px-4 py-3 outline-none focus:border-pink-500 w-full font-mono"
                   />
                 </div>
-                <div className="flex items-end pt-3 sm:pt-0">
+                <div className="md:col-span-4 flex gap-2">
+                  <button 
+                    onClick={() => handleImportInstagram(instaToken)}
+                    disabled={isImportingInsta}
+                    className="flex-1 px-5 py-3 bg-gradient-to-r from-yellow-500 via-pink-600 to-purple-600 hover:brightness-110 text-white text-xs font-sans font-black uppercase tracking-wider rounded transition disabled:opacity-50 cursor-pointer"
+                  >
+                    {isImportingInsta ? "Importando..." : "Importar Reels"}
+                  </button>
                   <button 
                     onClick={() => {
-                      const tok = localStorage.getItem('instagram_access_token');
-                      if (tok && tok.trim().length > 10) {
-                        alert('Integração de Sincronização Automática Ativa! A API foi configurada. Como esta é uma simulação segura em tempo real, recomendamos complementar o catálogo editando os registros abaixo caso deseje forçar portabilidades específicas.');
-                      } else {
-                        alert('Por favor, digite um token válido para testes de conexões de Webhooks.');
+                      if (confirm("Deseja remover o token de acesso do Instagram?")) {
+                        setInstaToken('');
+                        localStorage.removeItem('instagram_access_token');
+                        alert("Token removido.");
                       }
                     }}
-                    className="px-6 py-3 bg-luxury-gray-800 hover:bg-luxury-gray-850 text-gold-400 text-xs font-mono font-bold uppercase border border-luxury-gray-850 rounded transition"
+                    className="px-3 py-3 bg-luxury-gray-950 hover:bg-luxury-gray-850 border border-luxury-gray-800 text-rose-450 text-xs rounded transition"
+                    title="Remover Token"
                   >
-                    Ativar Webhook
+                    Remover
                   </button>
                 </div>
               </div>
-              <div className="text-[10px] text-luxury-gray-500 flex items-center gap-1">
-                <span>• Status da Conexão:</span>
-                <span className="text-emerald-400 font-semibold uppercase">Habilitado com sucesso (Fallback Curado Ativo)</span>
+
+              {/* INSTAGRAM HELP GUIDE ACCORDION */}
+              <div className="bg-luxury-gray-950/60 border border-luxury-gray-850 p-4.5 rounded-lg space-y-3">
+                <h4 className="text-xs font-black text-white uppercase tracking-wider text-gold-450">Como obter o Token de Acesso do Instagram?</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[11px] text-luxury-gray-300 leading-relaxed">
+                  <div className="space-y-1 bg-luxury-gray-900/40 p-3 rounded border border-luxury-gray-850">
+                    <span className="text-gold-500 font-mono font-bold block text-xs">1. Facebook Developers</span>
+                    <p className="text-luxury-gray-400">
+                      Acesse o portal <a href="https://developers.facebook.com" target="_blank" rel="noreferrer" className="text-gold-400 underline hover:text-white">Facebook Developers</a>, registre uma conta de desenvolvedor e crie um novo aplicativo do tipo <strong>"Consumidor"</strong>.
+                    </p>
+                  </div>
+                  <div className="space-y-1 bg-luxury-gray-900/40 p-3 rounded border border-luxury-gray-850">
+                    <span className="text-gold-500 font-mono font-bold block text-xs">2. Adicionar Exibição Básica</span>
+                    <p className="text-luxury-gray-400">
+                      Vá em "Adicionar Produto" e escolha <strong>"Exibição básica do Instagram"</strong> (Instagram Basic Display). Siga as etapas de registro de domínio rápido.
+                    </p>
+                  </div>
+                  <div className="space-y-1 bg-luxury-gray-900/40 p-3 rounded border border-luxury-gray-850">
+                    <span className="text-gold-500 font-mono font-bold block text-xs">3. Gerar Token de Teste</span>
+                    <p className="text-luxury-gray-400">
+                      Adicione seu usuário do Instagram na seção "User Token Generator", aceite o convite na sua conta do Instagram e clique em <strong>"Generate Token"</strong> para obter seu código de acesso.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-[10px] text-luxury-gray-500 flex items-center justify-between">
+                <div className="flex items-center gap-1">
+                  <span>• Status da Integração:</span>
+                  {instaToken ? (
+                    <span className="text-emerald-400 font-semibold uppercase">Token configurado • Pronto para Importação</span>
+                  ) : (
+                    <span className="text-amber-400 font-semibold uppercase">Aguardando inserção de Token</span>
+                  )}
+                </div>
+                <span>*O sistema utilizará fallback seguro de mídias curadas caso nenhum token seja configurado.</span>
               </div>
             </div>
 
@@ -2114,7 +2242,13 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
                         {users.map(u => (
                           <tr key={u.id} className="hover:bg-luxury-gray-850/40 transition">
                             <td className="p-4 flex items-center gap-2.5">
-                              <img src={u.avatarUrl} alt="" className="w-8 h-8 rounded-full object-cover border border-gold-400 shrink-0" />
+                              {u.avatarUrl ? (
+                                <img src={u.avatarUrl} alt="" className="w-8 h-8 rounded-full object-cover border border-gold-400 shrink-0" />
+                              ) : (
+                                <div className="w-8 h-8 rounded-full border border-gold-400 bg-luxury-gray-850 flex items-center justify-center shrink-0">
+                                  <UserIcon className="w-4 h-4 text-gold-400" />
+                                </div>
+                              )}
                               <div>
                                 <h4 className="font-bold text-white leading-none">{u.name}</h4>
                                 <span className="text-[10px] text-luxury-gray-400 block mt-1">{u.email}</span>
@@ -2152,6 +2286,98 @@ export default function AdminPanel({ onNavigate, initialTab = 'dashboard' }: Adm
                   </div>
                 </div>
 
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 8: BRANDED CONTENT LEADS */}
+        {activeTab === 'leads' && (
+          <div className="space-y-6 animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-luxury-gray-900 pb-5">
+              <div>
+                <h1 className="font-serif font-black text-2xl text-white uppercase tracking-tight flex items-center gap-2">
+                  <Target size={20} className="text-gold-500" />
+                  <span>Leads Comerciais de Branded Content</span>
+                </h1>
+                <p className="text-xs text-luxury-gray-400 mt-1">Empresas e executivos interessados em campanhas publicitárias e projetos personalizados.</p>
+              </div>
+              <span className="bg-luxury-gray-900 border border-luxury-gray-850 px-3 py-1 rounded text-xs font-mono font-bold text-gold-400">
+                {brandedLeads.length} leads cadastrados
+              </span>
+            </div>
+
+            {brandedLeads.length === 0 ? (
+              <div className="bg-luxury-gray-950 border border-luxury-gray-850 rounded-2xl p-12 text-center space-y-4">
+                <Target size={36} className="text-luxury-gray-650 mx-auto" />
+                <div className="space-y-1">
+                  <h3 className="font-serif font-bold text-white text-base">Nenhum lead comercial registrado ainda</h3>
+                  <p className="text-xs text-luxury-gray-400 max-w-md mx-auto">
+                    Os contatos preenchidos na página de Branded Content aparecerão aqui instantaneamente para acompanhamento da equipe comercial.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-luxury-gray-950 border border-luxury-gray-850 rounded-2xl overflow-hidden shadow-xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-luxury-gray-300">
+                    <thead className="bg-luxury-gray-900 font-mono uppercase text-[10px] text-gold-400 tracking-wider border-b border-luxury-gray-850">
+                      <tr>
+                        <th className="p-4">Data / Hora</th>
+                        <th className="p-4">Empresa / Responsável</th>
+                        <th className="p-4">Contato (WhatsApp / E-mail)</th>
+                        <th className="p-4">Segmento / Abrangência</th>
+                        <th className="p-4">Demanda</th>
+                        <th className="p-4 text-right">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-luxury-gray-900">
+                      {brandedLeads.map(lead => (
+                        <tr key={lead.id} className="hover:bg-luxury-gray-900/50 transition">
+                          <td className="p-4 font-mono text-[11px] text-luxury-gray-400">
+                            {new Date(lead.createdAt).toLocaleString('pt-BR')}
+                          </td>
+                          <td className="p-4">
+                            <span className="font-bold text-white block text-sm">{lead.companyName}</span>
+                            <span className="text-luxury-gray-400 text-xs">{lead.responsibleName}</span>
+                            {lead.instagram && (
+                              <span className="text-[10px] text-gold-400 font-mono block mt-0.5">{lead.instagram}</span>
+                            )}
+                          </td>
+                          <td className="p-4 space-y-1">
+                            <div className="font-mono text-white text-xs">{lead.whatsapp}</div>
+                            <div className="text-luxury-gray-400 text-[11px]">{lead.email}</div>
+                          </td>
+                          <td className="p-4 space-y-1">
+                            <span className="bg-luxury-gray-900 border border-luxury-gray-850 px-2 py-0.5 rounded text-[10px] font-mono font-bold text-gold-400 block w-max">
+                              {lead.segment}
+                            </span>
+                            <span className="text-[11px] text-luxury-gray-400 block">Abrangência: {lead.scope}</span>
+                          </td>
+                          <td className="p-4 max-w-xs">
+                            <p className="text-xs text-luxury-gray-300 line-clamp-3 font-sans">
+                              {lead.demand}
+                            </p>
+                            <span className="text-[9px] text-emerald-400 font-mono block mt-1">
+                              ✓ Privacidade Aceita ({new Date(lead.privacyTimestamp).toLocaleTimeString('pt-BR')})
+                            </span>
+                          </td>
+                          <td className="p-4 text-right">
+                            <a
+                              href={`https://wa.me/${lead.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá ${lead.responsibleName}, recebemos sua solicitação para a ${lead.companyName} no Além do Bilhão. Vamos agendar a reunião estratégica?`)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-2 rounded text-[11px] uppercase tracking-wider transition shadow"
+                            >
+                              <span>WhatsApp</span>
+                              <ExternalLink size={12} />
+                            </a>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
@@ -2438,11 +2664,17 @@ create table if not exists reels (
               <div className="flex flex-col items-center justify-center py-4 bg-luxury-gray-950/40 rounded-xl border border-luxury-gray-850">
                 <span className="text-[9px] font-mono font-bold text-luxury-gray-500 uppercase tracking-widest mb-3">Prévia do Avatar</span>
                 <div className="relative">
-                  <img 
-                    src={tempProfileUrl || currentUser.avatarUrl} 
-                    alt="Preview" 
-                    className="w-20 h-20 rounded-full border-2 border-gold-400 object-cover shadow-lg"
-                  />
+                  {(tempProfileUrl || currentUser.avatarUrl) ? (
+                    <img 
+                      src={tempProfileUrl || currentUser.avatarUrl} 
+                      alt="Preview" 
+                      className="w-20 h-20 rounded-full border-2 border-gold-400 object-cover shadow-lg"
+                    />
+                  ) : (
+                    <div className="w-20 h-20 rounded-full border-2 border-gold-400 bg-luxury-gray-850 flex items-center justify-center shadow-lg shrink-0">
+                      <UserIcon className="w-8 h-8 text-gold-400" />
+                    </div>
+                  )}
                 </div>
                 <h4 className="text-xs font-bold text-white mt-2.5 leading-none">{currentUser.name}</h4>
                 <span className="text-[10px] text-gold-400 font-mono mt-1.5">{currentUser.role}</span>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Newspaper, Flame, Award, Clock, Sparkles, ChevronRight, Eye } from 'lucide-react';
 import { Post } from '../types';
+import { handleImageError } from '../utils/db';
 
 interface EditorialAttachedFeedProps {
   onNavigate: (view: string, param?: string) => void;
@@ -196,10 +197,11 @@ export function EditorialAttachedFeed({
               {/* Image thumbnail Column */}
               <div className="md:col-span-4 relative aspect-[4/3] rounded-lg overflow-hidden shrink-0 border border-luxury-gray-200/60">
                 <img 
-                  src={post.imageUrl || 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=600&h=400'} 
+                  src={post.imageUrl || 'https://picsum.photos/id/1070/600/400'} 
                   alt={post.title} 
                   className="w-full h-full object-cover group-hover:scale-102 transition duration-500"
                   referrerPolicy="no-referrer"
+                  onError={handleImageError}
                 />
                 
                 {/* Exclusive badge overlay on image exactly as in screenshot of Simaria return */}
@@ -222,11 +224,11 @@ export function EditorialAttachedFeed({
                     {post.publishedAt ? formatDateStr(post.publishedAt) : 'Recente'}
                   </span>
                   
-                  <h3 className="font-serif font-black text-sm md:text-base text-white group-hover:text-gold-400 leading-snug transition duration-300">
+                  <h3 className="font-serif font-black text-base md:text-lg text-white group-hover:text-gold-400 leading-snug transition duration-300">
                     {post.title}
                   </h3>
                   
-                  <p className="text-[11px] md:text-xs text-luxury-gray-300 font-sans leading-relaxed line-clamp-3">
+                  <p className="text-[13px] md:text-sm text-luxury-gray-300 font-sans leading-relaxed line-clamp-3">
                     {post.summary}
                   </p>
                 </div>
@@ -272,10 +274,11 @@ export function EditorialAttachedFeed({
             >
               <div className="aspect-[16/10] w-full relative overflow-hidden">
                 <img 
-                  src={popularHighlight.imageUrl || 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=600&h=400'} 
+                  src={popularHighlight.imageUrl || 'https://picsum.photos/id/1070/600/400'} 
                   alt="" 
                   className="w-full h-full object-cover group-hover:scale-101 transition duration-500"
                   referrerPolicy="no-referrer"
+                  onError={handleImageError}
                 />
                 <span className="absolute top-2.5 left-2.5 bg-gold-400 text-black font-mono text-[8px] font-black tracking-widest px-2 py-0.5 rounded uppercase">
                   Top Cobertura
@@ -295,7 +298,7 @@ export function EditorialAttachedFeed({
                   <span className="text-[8px] font-mono font-bold tracking-wider text-luxury-gray-500 uppercase">
                     {getPostCategoryName(popularHighlight.categoryId) || 'GERAL'}
                   </span>
-                  <p className="font-sans font-bold text-xs text-white group-hover:text-gold-400 leading-snug transition duration-300 line-clamp-3">
+                  <p className="font-sans font-bold text-sm md:text-base text-white group-hover:text-gold-400 leading-snug transition duration-300 line-clamp-3">
                     {popularHighlight.title}
                   </p>
                 </div>
@@ -318,7 +321,7 @@ export function EditorialAttachedFeed({
 
                 {/* Title */}
                 <div className="flex-1 space-y-1">
-                  <h4 className="font-sans font-bold text-[11px] md:text-xs text-white group-hover:text-gold-300 leading-snug transition line-clamp-3">
+                  <h4 className="font-sans font-bold text-xs md:text-sm text-white group-hover:text-gold-300 leading-snug transition line-clamp-3">
                     {item.title}
                   </h4>
                   <span className="text-[8px] font-mono text-luxury-gray-400 block font-semibold">
@@ -334,6 +337,7 @@ export function EditorialAttachedFeed({
                       alt="" 
                       className="w-full h-full object-cover group-hover:scale-104 transition duration-500"
                       referrerPolicy="no-referrer"
+                      onError={handleImageError}
                     />
                     
                     {/* Tiny exclusive overlay tag inside thumbnails */}

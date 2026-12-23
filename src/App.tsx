@@ -8,6 +8,7 @@ import Header from './components/Header';
 import Footer from './components/Footer';
 import ArticleView from './components/ArticleView';
 import AdminPanel from './components/AdminPanel';
+import BrandedContentPage from './components/BrandedContentPage';
 import { ColumnistsSection } from './components/ColumnistsSection';
 import { InstagramReelsSection } from './components/InstagramReelsSection';
 import { EditorialAttachedFeed } from './components/EditorialAttachedFeed';
@@ -18,7 +19,8 @@ import {
   getCategories, 
   initDB, 
   getLoggedUser,
-  syncFromSupabase
+  syncFromSupabase,
+  handleImageError
 } from './utils/db';
 import { 
   TrendingUp, 
@@ -68,6 +70,8 @@ export default function App() {
         } else {
           setView('admin-login');
         }
+      } else if (path === '/branded-content' || hStr === '#/branded-content' || hStr === '#branded-content') {
+        setView('branded-content');
       } else if (path.startsWith('/category/')) {
         const slug = path.replace('/category/', '');
         setView('category');
@@ -123,6 +127,8 @@ export default function App() {
     let targetPath = '/';
     if (newView === 'admin-dashboard' || newView === 'admin-login') {
       targetPath = '/admin';
+    } else if (newView === 'branded-content') {
+      targetPath = '/branded-content';
     } else if (newView === 'category' && param) {
       targetPath = `/category/${param}`;
     } else if (newView === 'article' && param) {
@@ -276,6 +282,7 @@ export default function App() {
                     alt={featuredPost.title}
                     className="w-full h-full object-cover group-hover:scale-101 transition-transform duration-700"
                     referrerPolicy="no-referrer"
+                    onError={handleImageError}
                   />
                   {/* Category tag bubble overlay */}
                   <div className="absolute top-4 left-4 bg-luxury-gray-950 font-bold font-mono tracking-[0.2em] text-[10px] text-gold-400 px-3 py-1.5 rounded uppercase shadow-lg border border-gold-550/25">
@@ -322,6 +329,35 @@ export default function App() {
               formatDateStr={formatDateStr} 
             />
 
+            {/* BRANDED CONTENT HOMEPAGE PROMOTIONAL SECTION */}
+            <div className="bg-gradient-to-r from-luxury-gray-900 via-luxury-gray-950 to-luxury-gray-900 border border-gold-500/30 rounded-2xl p-8 md:p-12 relative overflow-hidden shadow-2xl">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-gold-500/10 rounded-full blur-3xl pointer-events-none"></div>
+              <div className="max-w-3xl space-y-4 relative z-10">
+                <div className="inline-flex items-center gap-2 bg-luxury-gray-850 border border-gold-500/30 px-3 py-1 rounded-full">
+                  <Sparkles size={12} className="text-gold-400" />
+                  <span className="text-[10px] font-mono tracking-widest text-gold-400 uppercase font-bold">Publicidade & Parcerias</span>
+                </div>
+                <h3 className="font-serif font-black text-2xl md:text-3xl text-white tracking-tight">
+                  Crie sua campanha de Branded Content com o Além do Bilhão.
+                </h3>
+                <p className="text-sm md:text-base text-luxury-gray-300 leading-relaxed font-sans">
+                  Conectamos marcas a uma audiência interessada em negócios, inovação, economia e capital, através de campanhas personalizadas que combinam conteúdo, estratégia e distribuição.
+                </p>
+                <div className="pt-2">
+                  <button
+                    onClick={() => {
+                      console.log('[Analytics] Homepage Branded Content CTA clicked');
+                      handleNavigate('branded-content');
+                    }}
+                    className="bg-gold-500 hover:bg-gold-600 text-luxury-gray-950 font-bold px-8 py-3.5 rounded text-xs md:text-sm uppercase tracking-wider transition duration-300 shadow-lg hover:shadow-gold-500/20 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>Desenvolver Minha Campanha</span>
+                    <ArrowRight size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {/* 2. THE CUSTOM THREE-COLUMN EDITORIAL PANELS (Esquerda | Meio | Direita) */}
             {(finalLeft.length > 0 || finalCenter.length > 0 || finalRight.length > 0) && (
               <div className="space-y-6">
@@ -355,16 +391,17 @@ export default function App() {
                               alt="" 
                               className="w-full h-full object-cover group-hover:scale-101 transition duration-500"
                               referrerPolicy="no-referrer"
+                              onError={handleImageError}
                             />
                             <span className="absolute bottom-2 left-2 bg-luxury-gray-950/90 backdrop-blur-sm text-gold-400 border border-white/5 font-mono text-[9px] font-bold tracking-widest px-2.5 py-1 rounded uppercase">
                               {getPostCategoryName(post.categoryId)}
                             </span>
                           </div>
                           <div className="space-y-2">
-                            <h5 className="font-serif font-bold text-sm text-white group-hover:text-gold-400 transition leading-snug line-clamp-2">
+                            <h5 className="font-serif font-bold text-sm md:text-base text-white group-hover:text-gold-400 transition leading-snug line-clamp-2">
                               {post.title}
                             </h5>
-                            <p className="text-[11px] text-luxury-gray-300 leading-normal line-clamp-2 font-sans">
+                            <p className="text-xs md:text-sm text-luxury-gray-300 leading-normal line-clamp-2 font-sans">
                               {post.summary}
                             </p>
                           </div>
@@ -398,16 +435,17 @@ export default function App() {
                               alt="" 
                               className="w-full h-full object-cover group-hover:scale-101 transition duration-500"
                               referrerPolicy="no-referrer"
+                              onError={handleImageError}
                             />
                             <span className="absolute bottom-2 left-2 bg-luxury-gray-950/90 backdrop-blur-sm text-gold-400 border border-white/5 font-mono text-[9px] font-bold tracking-widest px-2.5 py-1 rounded uppercase">
                               {getPostCategoryName(post.categoryId)}
                             </span>
                           </div>
                           <div className="space-y-2">
-                            <h5 className="font-serif font-bold text-sm text-white group-hover:text-gold-400 transition leading-snug line-clamp-2">
+                            <h5 className="font-serif font-bold text-sm md:text-base text-white group-hover:text-gold-400 transition leading-snug line-clamp-2">
                               {post.title}
                             </h5>
-                            <p className="text-[11px] text-luxury-gray-300 leading-normal line-clamp-2 font-sans">
+                            <p className="text-xs md:text-sm text-luxury-gray-300 leading-normal line-clamp-2 font-sans">
                               {post.summary}
                             </p>
                           </div>
@@ -441,16 +479,17 @@ export default function App() {
                               alt="" 
                               className="w-full h-full object-cover group-hover:scale-101 transition duration-500"
                               referrerPolicy="no-referrer"
+                              onError={handleImageError}
                             />
                             <span className="absolute bottom-2 left-2 bg-luxury-gray-950/90 backdrop-blur-sm text-gold-400 border border-white/5 font-mono text-[9px] font-bold tracking-widest px-2.5 py-1 rounded uppercase">
                               {getPostCategoryName(post.categoryId)}
                             </span>
                           </div>
                           <div className="space-y-2">
-                            <h5 className="font-serif font-bold text-sm text-white group-hover:text-gold-400 transition leading-snug line-clamp-2">
+                            <h5 className="font-serif font-bold text-sm md:text-base text-white group-hover:text-gold-400 transition leading-snug line-clamp-2">
                               {post.title}
                             </h5>
-                            <p className="text-[11px] text-luxury-gray-300 leading-normal line-clamp-2 font-sans">
+                            <p className="text-xs md:text-sm text-luxury-gray-300 leading-normal line-clamp-2 font-sans">
                               {post.summary}
                             </p>
                           </div>
@@ -541,7 +580,7 @@ export default function App() {
                         onClick={() => handleNavigate('article', p.slug)}
                         className="p-4.5 hover:bg-luxury-gray-150 flex gap-4 cursor-pointer transition group"
                       >
-                        <img src={p.imageUrl} className="w-16 h-12 object-cover rounded border border-luxury-gray-200 shrink-0" alt="" referrerPolicy="no-referrer" />
+                        <img src={p.imageUrl} className="w-16 h-12 object-cover rounded border border-luxury-gray-200 shrink-0" alt="" referrerPolicy="no-referrer" onError={handleImageError} />
                         <div>
                           <h4 className="font-serif font-bold text-xs md:text-sm text-white group-hover:text-gold-400 transition leading-tight line-clamp-2">{p.title}</h4>
                           <span className="text-[10px] text-luxury-gray-400 font-mono block mt-1">{formatDateStr(p.publishedAt || p.createdAt)}</span>
@@ -570,7 +609,7 @@ export default function App() {
                         onClick={() => handleNavigate('article', p.slug)}
                         className="p-4.5 hover:bg-luxury-gray-150 flex gap-4 cursor-pointer transition group"
                       >
-                        <img src={p.imageUrl} className="w-16 h-12 object-cover rounded border border-luxury-gray-200 shrink-0" alt="" referrerPolicy="no-referrer" />
+                        <img src={p.imageUrl} className="w-16 h-12 object-cover rounded border border-luxury-gray-200 shrink-0" alt="" referrerPolicy="no-referrer" onError={handleImageError} />
                         <div>
                           <h4 className="font-serif font-bold text-xs md:text-sm text-white group-hover:text-gold-400 transition leading-tight line-clamp-2">{p.title}</h4>
                           <span className="text-[10px] text-luxury-gray-400 font-mono block mt-1">{formatDateStr(p.publishedAt || p.createdAt)}</span>
@@ -630,6 +669,7 @@ export default function App() {
                         alt="" 
                         className="w-full h-full object-cover group-hover:scale-101 transition duration-500"
                         referrerPolicy="no-referrer"
+                        onError={handleImageError}
                       />
                       <span className="absolute top-2 left-2 bg-luxury-gray-950 font-mono text-[9px] font-bold text-gold-400 px-2 py-0.5 rounded shadow border border-white/5">
                         {getPostCategoryName(post.categoryId)}
@@ -656,6 +696,11 @@ export default function App() {
               </div>
             )}
           </div>
+        )}
+
+        {/* VIEW D: BRANDED CONTENT PAGE */}
+        {view === 'branded-content' && (
+          <BrandedContentPage onNavigate={handleNavigate} />
         )}
 
         {/* VIEW C: FULL EDITORIAL ARTICLE DISCOVERY CONTAINER */}
